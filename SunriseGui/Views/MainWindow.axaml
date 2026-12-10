@@ -1,0 +1,195 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SunriseGui.ViewModels"
+        xmlns:lvc="using:LiveChartsCore.SkiaSharpView.Avalonia"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="900"
+        x:Class="SunriseGui.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="Sunrise Lamp">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Window.Styles>
+        <Style Selector="Border.swatch">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="BorderBrush" Value="#808080"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+    </Window.Styles>
+
+    <ScrollViewer>
+        <StackPanel Spacing="15" Margin="15">
+            <GroupBox Header="connection">
+                <Grid ColumnDefinitions="Auto,*,Auto"
+                      RowDefinitions="Auto,Auto,Auto,Auto"
+                      ColumnSpacing="10"
+                      RowSpacing="8">
+
+                    <TextBlock Grid.Row="0" Grid.Column="0"
+                               Text="Transport"
+                               VerticalAlignment="Center" />
+
+                    <ComboBox Grid.Row="0" Grid.Column="1"
+                              ItemsSource="{Binding TransportOptions}"
+                              SelectedItem="{Binding SelectedTransport, Mode=TwoWay}"
+                              IsEnabled="{Binding CanChangeTransport}" />
+
+                    <Button Grid.Row="0" Grid.Column="2"
+                            Content="{Binding ConnectionButtonText}"
+                            Command="{Binding ToggleConnectionCommand}"
+                            MinWidth="110" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="0"
+                               Text="Device"
+                               VerticalAlignment="Center" />
+
+                    <TextBox Grid.Row="1" Grid.Column="1"
+                             Text="{Binding Endpoint, Mode=TwoWay}"
+                             IsEnabled="{Binding IsEndpointEditable}"
+                             PlaceholderText="MeadowSunrise" />
+
+                    <ProgressBar Grid.Row="1" Grid.Column="2"
+                                 IsIndeterminate="True"
+                                 IsVisible="{Binding IsBusy}" />
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3"
+                               Text="{Binding ConnectionStatus}" />
+
+                    <TextBlock Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3"
+                               Text="{Binding LastError}"
+                               Foreground="IndianRed"
+                               TextWrapping="Wrap" />
+                </Grid>
+            </GroupBox>
+
+            <GroupBox Header="clock">
+                <Grid ColumnDefinitions="*,*"
+                      RowDefinitions="Auto,Auto,Auto,Auto"
+                      ColumnSpacing="10"
+                      RowSpacing="4">
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Current time" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="Wake time" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="0"
+                               Text="{Binding CurrentTimeText}"
+                               FontSize="34" FontWeight="SemiBold" />
+                    <TextBlock Grid.Row="1" Grid.Column="1"
+                               Text="{Binding WakeTimeText}"
+                               FontSize="34" FontWeight="SemiBold" />
+
+                    <TextBlock Grid.Row="2" Grid.Column="0"
+                               Text="{Binding LampStateText, StringFormat='Lamp: {0}'}" />
+                    <TextBlock Grid.Row="2" Grid.Column="1"
+                               Text="{Binding BrightnessText, StringFormat='Brightness: {0}'}" />
+
+                    <Border Grid.Row="3" Grid.Column="0"
+                            Classes="swatch"
+                            Background="{Binding CurrentColorBrush}" />
+                    <TextBlock Grid.Row="3" Grid.Column="1"
+                               Text="Current color" />
+                </Grid>
+            </GroupBox>
+
+            <GroupBox Header="settings">
+                <Grid ColumnDefinitions="Auto,*,Auto,*"
+                      RowDefinitions="Auto,Auto,Auto,Auto"
+                      ColumnSpacing="10"
+                      RowSpacing="10">
+
+                    <TextBlock Grid.Row="0" Grid.Column="0"
+                               Text="Wake time"
+                               VerticalAlignment="Center" />
+                    <TimePicker Grid.Row="0" Grid.Column="1"
+                                SelectedTime="{Binding WakeTime, Mode=TwoWay}"
+                                ClockIdentifier="24HourClock" />
+
+                    <TextBlock Grid.Row="0" Grid.Column="2"
+                               Text="Fade in (min)"
+                               VerticalAlignment="Center" />
+                    <NumericUpDown Grid.Row="0" Grid.Column="3"
+                                   Value="{Binding FadeInMinutes, Mode=TwoWay}"
+                                   Minimum="0" Maximum="1440" Increment="1" FormatString="0" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="0"
+                               Text="Stay on (min)"
+                               VerticalAlignment="Center" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="1"
+                                   Value="{Binding StayOnMinutes, Mode=TwoWay}"
+                                   Minimum="0" Maximum="1440" Increment="5" FormatString="0" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="2"
+                               Text="Fade out (min)"
+                               VerticalAlignment="Center" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="3"
+                                   Value="{Binding FadeOutMinutes, Mode=TwoWay}"
+                                   Minimum="0" Maximum="1440" Increment="1" FormatString="0" />
+
+                    <Button Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="4"
+                            Content="Sync clock and apply schedule"
+                            Command="{Binding ApplyCommand}" />
+                </Grid>
+            </GroupBox>
+
+            <GroupBox Header="colors">
+                <Grid ColumnDefinitions="*,*,*"
+                      RowDefinitions="Auto"
+                      ColumnSpacing="15">
+
+                    <StackPanel Grid.Column="0" Spacing="6">
+                        <TextBlock Text="Fade in color" />
+                        <Border Classes="swatch" Background="{Binding FadeInColorBrush}" />
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="6">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="R" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="0" Grid.Column="1" Value="{Binding FadeInRed, Mode=TwoWay}" Minimum="0" Maximum="255" Increment="1" FormatString="0" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="G" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding FadeInGreen, Mode=TwoWay}" Minimum="0" Maximum="255" Increment="1" FormatString="0" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="B" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding FadeInBlue, Mode=TwoWay}" Minimum="0" Maximum="255" Increment="1" FormatString="0" />
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Spacing="6">
+                        <TextBlock Text="Peak color" />
+                        <Border Classes="swatch" Background="{Binding PeakColorBrush}" />
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="6">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="R" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="0" Grid.Column="1" Value="{Binding PeakRed, Mode=TwoWay}" Minimum="0" Maximum="255" Increment="1" FormatString="0" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="G" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding PeakGreen, Mode=TwoWay}" Minimum="0" Maximum="255" Increment="1" FormatString="0" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="B" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding PeakBlue, Mode=TwoWay}" Minimum="0" Maximum="255" Increment="1" FormatString="0" />
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Spacing="6">
+                        <TextBlock Text="Fade out color" />
+                        <Border Classes="swatch" Background="{Binding FadeOutColorBrush}" />
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="6">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="R" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="0" Grid.Column="1" Value="{Binding FadeOutRed, Mode=TwoWay}" Minimum="0" Maximum="255" Increment="1" FormatString="0" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="G" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding FadeOutGreen, Mode=TwoWay}" Minimum="0" Maximum="255" Increment="1" FormatString="0" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="B" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding FadeOutBlue, Mode=TwoWay}" Minimum="0" Maximum="255" Increment="1" FormatString="0" />
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </GroupBox>
+
+            <GroupBox Header="schedule graph">
+                <lvc:CartesianChart Height="300"
+                                    Series="{Binding ScheduleSeries}"
+                                    XAxes="{Binding ScheduleXAxes}"
+                                    YAxes="{Binding ScheduleYAxes}"
+                                    LegendPosition="Top" />
+            </GroupBox>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

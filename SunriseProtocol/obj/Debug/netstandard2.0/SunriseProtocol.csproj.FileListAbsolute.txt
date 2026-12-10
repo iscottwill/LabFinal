@@ -1,0 +1,10 @@
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/bin/Debug/netstandard2.0/SunriseProtocol.deps.json
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/bin/Debug/netstandard2.0/SunriseProtocol.dll
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/bin/Debug/netstandard2.0/SunriseProtocol.pdb
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.csproj.AssemblyReference.cache
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.GeneratedMSBuildEditorConfig.editorconfig
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.AssemblyInfoInputs.cache
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.AssemblyInfo.cs
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.csproj.CoreCompileInputs.cache
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.dll
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.pdb
