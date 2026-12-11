@@ -11,8 +11,11 @@ using LinuxBluetooth = Linux.Bluetooth;
 
 namespace SunriseGui.Services;
 
+// Real BLE transport. Also inherits TransportBase, so it is interchangeable with the simulator.
+// Contains platform-specific connection logic (Linux BlueZ vs InTheHand) behind the same API.
 public sealed class BluetoothTransport : TransportBase
 {
+    // BLE identifiers/sizes must match the firmware's characteristic.
     private const ushort ServiceId = ProtocolConstants.ServiceId;
     private const string ServiceUuid = "0000007d-0000-1000-8000-00805f9b34fb";
     private const int MaximumWriteLength = 40;
@@ -25,13 +28,16 @@ public sealed class BluetoothTransport : TransportBase
     private static readonly TimeSpan ScanTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(10);
 
+    // Guards concurrent writes; BLE characteristic writes are not safely parallel.
     private readonly SemaphoreSlim _writeGate = new(1, 1);
-    private readonly object _stateLock = new object();
+    private readonly object _stateLock = new object(); // guards mutable connection fields
 
+    // InTheHand (non-Linux) backend objects.
     private BluetoothDevice? _device;
     private RemoteGattServer? _gatt;
     private GattCharacteristic? _characteristic;
 
+    // Linux BlueZ backend objects (separate because the APIs differ).
     private LinuxBluetooth.Adapter? _linuxAdapter;
     private LinuxBluetooth.Device? _linuxDevice;
     private LinuxBluetooth.GattCharacteristic? _linuxCharacteristic;
@@ -39,6 +45,7 @@ public sealed class BluetoothTransport : TransportBase
 
     private bool _disconnecting;
 
+    // Reports connected state for whichever backend is active.
     public override bool IsConnected
     {
         get
@@ -55,6 +62,7 @@ public sealed class BluetoothTransport : TransportBase
         }
     }
 
+    // Connect by delegating to the platform-specific implementation.
     public override async Task ConnectAsync(
         TransportEndpoint endpoint,
         CancellationToken cancellationToken = default)
@@ -73,6 +81,7 @@ public sealed class BluetoothTransport : TransportBase
             ? ProtocolConstants.DeviceName
             : endpoint.Address.Trim();
 
+        // Runtime polymorphism by platform: pick the backend that works on this OS.
         if (OperatingSystem.IsLinux())
         {
             await ConnectLinuxAsync(address, cancellationToken).ConfigureAwait(false);
@@ -196,6 +205,7 @@ public sealed class BluetoothTransport : TransportBase
         }
     }
 
+    // Linux (BlueZ) connect: find powered adapter, scan, resolve device/service/characteristic, subscribe to notifications.
     private async Task ConnectLinuxAsync(string address, CancellationToken cancellationToken)
     {
         LinuxBluetooth.Adapter? adapter = null;
@@ -204,6 +214,7 @@ public sealed class BluetoothTransport : TransportBase
 
         try
         {
+            // Pick the first powered adapter.
             var adapters = await LinuxBluetooth.BlueZManager
                 .GetAdaptersAsync()
                 .ConfigureAwait(false);
@@ -228,6 +239,7 @@ public sealed class BluetoothTransport : TransportBase
                 throw new InvalidOperationException("Bluetooth adapter is not available or powered on.");
             }
 
+            // Brief discovery window to populate device list, then stop scanning.
             await adapter.StartDiscoveryAsync().ConfigureAwait(false);
 
             try
@@ -323,6 +335,7 @@ public sealed class BluetoothTransport : TransportBase
         }
     }
 
+    // InTheHand connect path (non-Linux): scan, pick device, connect GATT, subscribe to notifications.
     private async Task ConnectInTheHandAsync(string address, CancellationToken cancellationToken)
     {
         if (!await Bluetooth.GetAvailabilityAsync().ConfigureAwait(false))
@@ -333,6 +346,7 @@ public sealed class BluetoothTransport : TransportBase
         BluetoothDevice device;
         try
         {
+            // Scan for nearby devices and select the one matching the configured name/address.
             var devices = await Bluetooth.ScanForDevicesAsync(
                 new RequestDeviceOptions
                 {

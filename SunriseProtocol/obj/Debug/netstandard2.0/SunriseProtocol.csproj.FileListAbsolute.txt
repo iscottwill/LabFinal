@@ -8,3 +8,4 @@
 /home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.csproj.CoreCompileInputs.cache
 /home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.dll
 /home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.pdb
+/home/lodestone/cmsn/repos/LabFinal/SunriseProtocol/obj/Debug/netstandard2.0/SunriseProtocol.sourcelink.json

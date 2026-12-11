@@ -5,14 +5,20 @@ using System.Text;
 
 namespace SunriseProtocol;
 
+// Shared protocol/domain types used by BOTH the Meadow firmware and the desktop GUI.
+// Keeping this in its own project avoids duplicating logic and guarantees both sides
+// agree on frame formats, validation, and schedule math.
 public enum LampState
 {
+    // The discrete states the sunrise lamp can be in; used by schedule evaluation and telemetry.
     Off,
     FadingIn,
     On,
     FadingOut,
 }
 
+// Central place for wire-format constants. Both apps reference these so magic numbers
+// (frame sizes, IDs, limits) stay consistent and self-documenting.
 public static class ProtocolConstants
 {
     public const string StartMarker = "###";
@@ -34,23 +40,29 @@ public static class ProtocolConstants
     public static readonly TimeSpan Day = TimeSpan.FromHours(24);
 }
 
+// Small immutable value object (struct) representing an RGB color.
+// Immutability + value equality make it safe to pass around and compare.
 public readonly struct LedColor : IEquatable<LedColor>
 {
     public LedColor(byte red, byte green, byte blue)
     {
+        // Constructor assigns the three channel components; bytes naturally enforce 0-255.
         Red = red;
         Green = green;
         Blue = blue;
     }
 
+    // Read-only properties: color cannot be mutated after construction.
     public byte Red { get; }
     public byte Green { get; }
     public byte Blue { get; }
 
+    // Named factory-like properties for common colors (clearer than repeating literals).
     public static LedColor Black => new LedColor(0, 0, 0);
 
     public static LedColor White => new LedColor(255, 255, 255);
 
+    // Linear interpolation between two colors; used to compute smooth fade transitions.
     public LedColor Lerp(LedColor other, double amount)
     {
         var t = Clamp(amount, 0.0, 1.0);
@@ -60,6 +72,7 @@ public readonly struct LedColor : IEquatable<LedColor>
             (byte)Math.Round(Blue + ((other.Blue - Blue) * t)));
     }
 
+    // Scales a color by brightness (0..1). This produces the actual PWM "duty" color.
     public LedColor Scale(double factor)
     {
         var t = Clamp(factor, 0.0, 1.0);
@@ -69,11 +82,13 @@ public readonly struct LedColor : IEquatable<LedColor>
             (byte)Math.Round(Blue * t));
     }
 
+    // Value equality: two colors are equal if all channels match.
     public bool Equals(LedColor other)
     {
         return Red == other.Red && Green == other.Green && Blue == other.Blue;
     }
 
+    // Override Equals/GetHashCode so the struct behaves correctly in collections/comparisons.
     public override bool Equals(object? obj)
     {
         return obj is LedColor other && Equals(other);
@@ -90,6 +105,7 @@ public readonly struct LedColor : IEquatable<LedColor>
         }
     }
 
+    // Operator overloads delegate to Equals for natural == / != usage.
     public static bool operator ==(LedColor left, LedColor right) => left.Equals(right);
 
     public static bool operator !=(LedColor left, LedColor right) => !left.Equals(right);
@@ -110,14 +126,16 @@ public readonly struct LedColor : IEquatable<LedColor>
     }
 }
 
+// Immutable snapshot of the lamp's computed output at a moment in time.
+// Returned by the schedule evaluator and consumed by both GUI and firmware.
 public readonly struct LampOutput
 {
     public LampOutput(double brightness, LampState state, LedColor color, LedColor duty)
     {
-        Brightness = brightness;
-        State = state;
-        Color = color;
-        Duty = duty;
+        Brightness = brightness; // 0.0..1.0 logical brightness
+        State = state;           // which phase of the schedule we are in
+        Color = color;           // the (unscaled) target color for this phase
+        Duty = duty;             // color scaled by brightness; what the LEDs actually emit
     }
 
     public double Brightness { get; }
@@ -126,6 +144,8 @@ public readonly struct LampOutput
     public LedColor Duty { get; }
 }
 
+// Core domain model: describes a full sunrise cycle and can evaluate the lamp output
+// for any time of day. Pure logic (no I/O) so it can be unit-tested and shared.
 public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
 {
     public SunriseSchedule(
@@ -137,6 +157,7 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
         LedColor peakColor,
         LedColor fadeOutColor)
     {
+        // Normalize/clamp on construction so every instance is always valid.
         WakeTime = NormalizeTimeOfDay(wakeTime);
         FadeIn = ClampDuration(fadeIn);
         StayOn = ClampDuration(stayOn);
@@ -146,6 +167,7 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
         FadeOutColor = fadeOutColor;
     }
 
+    // Convenience overload that uses the default color palette.
     public SunriseSchedule(TimeSpan wakeTime, TimeSpan fadeIn, TimeSpan stayOn, TimeSpan fadeOut)
         : this(
             wakeTime,
@@ -158,6 +180,7 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
     {
     }
 
+    // Immutable schedule parameters (when to wake, how long each phase lasts, colors).
     public TimeSpan WakeTime { get; }
     public TimeSpan FadeIn { get; }
     public TimeSpan StayOn { get; }
@@ -166,28 +189,32 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
     public LedColor PeakColor { get; }
     public LedColor FadeOutColor { get; }
 
+    // Default warm-sunrise palette shared by firmware, simulator, and UI.
     public static LedColor DefaultFadeInColor => new LedColor(255, 90, 20);
-
     public static LedColor DefaultPeakColor => new LedColor(255, 214, 170);
-
     public static LedColor DefaultFadeOutColor => new LedColor(255, 40, 0);
 
+    // A sensible default schedule (06:30, 30m fade in, 12h on, 30m fade out).
     public static SunriseSchedule Default => new(
         new TimeSpan(6, 30, 0),
         TimeSpan.FromMinutes(30),
         TimeSpan.FromHours(12),
         TimeSpan.FromMinutes(30));
 
+    // Evaluate the schedule for a given time: returns brightness/state/color/duty.
+    // This is the single source of truth for lamp behavior (used by firmware + simulator + graph).
     public LampOutput Evaluate(TimeSpan timeOfDay)
     {
         var now = NormalizeTimeOfDay(timeOfDay);
 
+        // Compute time elapsed since today's (or yesterday's) wake time, wrapping over midnight.
         var sinceWake = now - WakeTime;
         if (sinceWake < TimeSpan.Zero)
         {
             sinceWake += ProtocolConstants.Day;
         }
 
+        // Phase 1: fade in from 0 -> full brightness, blending fade-in color to peak color.
         if (FadeIn > TimeSpan.Zero && sinceWake < FadeIn)
         {
             var progress = sinceWake.TotalSeconds / FadeIn.TotalSeconds;
@@ -195,12 +222,14 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
             return new LampOutput(progress, LampState.FadingIn, color, color.Scale(progress));
         }
 
+        // Phase 2: hold at full brightness/peak color for the configured duration.
         var onEnd = FadeIn + StayOn;
         if (sinceWake < onEnd)
         {
             return new LampOutput(1.0, LampState.On, PeakColor, PeakColor);
         }
 
+        // Phase 3: fade out from full -> 0, blending peak color to fade-out color.
         var fadeOutEnd = onEnd + FadeOut;
         if (FadeOut > TimeSpan.Zero && sinceWake < fadeOutEnd)
         {
@@ -210,6 +239,7 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
             return new LampOutput(brightness, LampState.FadingOut, color, color.Scale(brightness));
         }
 
+        // Outside all active phases: lamp is off (duty black = LEDs emit nothing).
         return new LampOutput(0.0, LampState.Off, FadeOutColor, LedColor.Black);
     }
 
@@ -248,6 +278,7 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
 
     public static bool operator !=(SunriseSchedule left, SunriseSchedule right) => !left.Equals(right);
 
+    // Wrap any TimeSpan into the [0, 24h) range (handles negative/overflow values).
     public static TimeSpan NormalizeTimeOfDay(TimeSpan value)
     {
         var ticks = value.Ticks % ProtocolConstants.Day.Ticks;
@@ -259,6 +290,7 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
         return TimeSpan.FromTicks(ticks);
     }
 
+    // Clamp a duration into the representable protocol range (0 .. MaximumDurationSeconds).
     public static TimeSpan ClampDuration(TimeSpan value)
     {
         if (value < TimeSpan.Zero)
@@ -271,13 +303,14 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
     }
 }
 
+// Parsed representation of a 'C' (config) frame sent from GUI -> device.
 public sealed class ConfigPacket
 {
     public ConfigPacket(TimeSpan currentTime, SunriseSchedule schedule, int checksum)
     {
-        CurrentTime = currentTime;
-        Schedule = schedule;
-        Checksum = checksum;
+        CurrentTime = currentTime; // device clock to set
+        Schedule = schedule;       // full schedule to apply
+        Checksum = checksum;       // validated checksum from the frame
     }
 
     public TimeSpan CurrentTime { get; }
@@ -285,6 +318,7 @@ public sealed class ConfigPacket
     public int Checksum { get; }
 }
 
+// Parsed representation of a 'T' (telemetry) frame sent from device -> GUI.
 public sealed class TelemetryPacket
 {
     public TelemetryPacket(
@@ -307,6 +341,7 @@ public sealed class TelemetryPacket
     public LedColor DutyColor { get; }
     public int Checksum { get; }
 
+    // Convenience: brightness as 0.0..1.0 for code that prefers a ratio.
     public double Brightness => BrightnessPercent / 100.0;
 
     public string StateText
@@ -325,8 +360,11 @@ public sealed class TelemetryPacket
     }
 }
 
+// Stateless codec: builds and parses the ASCII wire protocol with a checksum.
+// Static because it holds no state; all info flows through arguments/return values.
 public static class SunriseLampProtocol
 {
+    // Simple additive checksum (mod 1000) over the payload to detect corruption/typos.
     public static int ComputeChecksum(string payload)
     {
         if (payload == null)
@@ -343,17 +381,18 @@ public static class SunriseLampProtocol
         return sum % 1000;
     }
 
+    // Serialize a config frame: marker + 'C' + fixed-width fields + checksum + CRLF.
     public static string BuildConfig(TimeSpan currentTime, SunriseSchedule schedule)
     {
         var payload = new StringBuilder(ProtocolConstants.ConfigPayloadLength);
         payload.Append(ProtocolConstants.StartMarker);
         payload.Append('C');
-        payload.Append(FormatTimeOfDay(currentTime));
-        payload.Append(FormatHourMinute(schedule.WakeTime));
+        payload.Append(FormatTimeOfDay(currentTime));           // HHMMSS
+        payload.Append(FormatHourMinute(schedule.WakeTime));    // HHMM
         payload.Append(FormatDurationSeconds(schedule.FadeIn));
         payload.Append(FormatDurationSeconds(schedule.StayOn));
         payload.Append(FormatDurationSeconds(schedule.FadeOut));
-        payload.Append(FormatColor(schedule.FadeInColor));
+        payload.Append(FormatColor(schedule.FadeInColor));      // RRGGBB as 9 digits
         payload.Append(FormatColor(schedule.PeakColor));
         payload.Append(FormatColor(schedule.FadeOutColor));
 
@@ -364,6 +403,7 @@ public static class SunriseLampProtocol
         return payload.ToString();
     }
 
+    // Serialize a telemetry frame: marker + 'T' + time + brightness% + state + duty + checksum.
     public static string BuildTelemetry(TimeSpan currentTime, LampOutput output)
     {
         var percent = Clamp((int)Math.Round(output.Brightness * 100.0), 0, 100);
@@ -383,6 +423,8 @@ public static class SunriseLampProtocol
         return payload.ToString();
     }
 
+    // Parse/validate a config frame. Uses Try* pattern (bool + out packet + out error)
+    // so callers can handle bad input without exceptions.
     public static bool TryParseConfig(string frame, out ConfigPacket? packet, out string error)
     {
         packet = null;
@@ -396,6 +438,7 @@ public static class SunriseLampProtocol
 
         frame = frame.TrimEnd('\r', '\n');
 
+        // Strict fixed-length/marker/type checks reject malformed frames early.
         if (frame.Length != ProtocolConstants.ConfigFrameLength)
         {
             error = $"Expected {ProtocolConstants.ConfigFrameLength} characters, got {frame.Length}.";
@@ -489,6 +532,7 @@ public static class SunriseLampProtocol
         return true;
     }
 
+    // Parse/validate a telemetry frame (device -> GUI). Mirrors TryParseConfig.
     public static bool TryParseTelemetry(string frame, out TelemetryPacket? packet, out string error)
     {
         packet = null;
@@ -786,15 +830,19 @@ public static class SunriseLampProtocol
     }
 }
 
+// Streaming framer: accumulates incoming text and extracts complete, valid config frames.
+// Needed because transport chunks may split/join frames arbitrarily.
 public sealed class ConfigFramer
 {
     private readonly StringBuilder _buffer = new StringBuilder();
 
+    // Clear buffered bytes (e.g. on new connection) to avoid mixing old/new data.
     public void Reset()
     {
         _buffer.Clear();
     }
 
+    // Append new text and return any complete packets found; parse errors are reported via 'errors'.
     public IReadOnlyList<ConfigPacket> Append(string text, List<string>? errors)
     {
         if (!string.IsNullOrEmpty(text))
@@ -804,11 +852,13 @@ public sealed class ConfigFramer
 
         var packets = new List<ConfigPacket>();
 
+        // Repeatedly try to locate a start marker and parse a fixed-length frame.
         while (true)
         {
             var current = _buffer.ToString();
             var startIndex = current.IndexOf(ProtocolConstants.StartMarker, StringComparison.Ordinal);
 
+            // No marker: keep only a tiny tail in case a marker is split across chunks.
             if (startIndex < 0)
             {
                 if (_buffer.Length > 2)
@@ -819,17 +869,20 @@ public sealed class ConfigFramer
                 break;
             }
 
+            // Discard garbage before the marker.
             if (startIndex > 0)
             {
                 _buffer.Remove(0, startIndex);
                 current = _buffer.ToString();
             }
 
+            // Wait for more data if a full frame hasn't arrived yet.
             if (current.Length < ProtocolConstants.ConfigFrameLength)
             {
                 break;
             }
 
+            // Try to parse one candidate frame; on failure drop one char and resync.
             var candidate = current.Substring(0, ProtocolConstants.ConfigFrameLength);
             if (SunriseLampProtocol.TryParseConfig(candidate, out var packet, out var error))
             {
@@ -843,6 +896,7 @@ public sealed class ConfigFramer
             }
         }
 
+        // Safety valve: prevent unbounded buffer growth on continuous garbage.
         if (_buffer.Length > 4096)
         {
             _buffer.Clear();
@@ -852,6 +906,8 @@ public sealed class ConfigFramer
     }
 }
 
+// Streaming framer for telemetry: splits incoming text into CRLF-delimited lines.
+// The GUI feeds raw transport bytes (as text) in here, then parses each line as telemetry.
 public sealed class TelemetryFramer
 {
     private readonly StringBuilder _buffer = new StringBuilder();
@@ -861,6 +917,7 @@ public sealed class TelemetryFramer
         _buffer.Clear();
     }
 
+    // Append text and return any complete newline-terminated lines (without line endings).
     public IReadOnlyList<string> Append(string text)
     {
         if (string.IsNullOrEmpty(text))
@@ -871,6 +928,7 @@ public sealed class TelemetryFramer
         _buffer.Append(text);
         var lines = new List<string>();
 
+        // Extract all complete lines currently buffered.
         while (true)
         {
             var current = _buffer.ToString();
@@ -890,6 +948,7 @@ public sealed class TelemetryFramer
             _buffer.Remove(0, newlineIndex + 1);
         }
 
+        // Safety valve against runaway buffering.
         if (_buffer.Length > 4096)
         {
             _buffer.Clear();

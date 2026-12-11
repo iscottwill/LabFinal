@@ -1,9 +1,11 @@
+<!-- Application-level XAML: global styles/theme and ViewLocator registration. -->
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="SunriseGui.App"
              xmlns:local="using:SunriseGui"
              RequestedThemeVariant="Default">
 
+    <!-- Registers ViewLocator so ViewModels can be auto-resolved to Views. -->
     <Application.DataTemplates>
         <local:ViewLocator />
     </Application.DataTemplates>

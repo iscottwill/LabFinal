@@ -12,6 +12,8 @@ using System.Threading.Tasks;
 
 namespace SunriseMeadowFirmware;
 
+// Firmware entry point on the Meadow F7. Inherits Meadow's App<T> base (framework inheritance)
+// which provides lifecycle hooks like Initialize() and Run().
 public class MeadowApp : App<F7FeatherV2>
 {
     private const ushort ServiceId = ProtocolConstants.ServiceId;
@@ -23,14 +25,19 @@ public class MeadowApp : App<F7FeatherV2>
     private static readonly TimeSpan ControlInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan TelemetryInterval = TimeSpan.FromMilliseconds(250);
 
+    // Framer buffers incoming BLE writes and extracts valid config frames.
     private readonly ConfigFramer _configFramer = new ConfigFramer();
+    // Stopwatch provides a monotonic clock to advance time between config updates.
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    // Lock protects shared state accessed by BLE callbacks and control/telemetry loops.
     private readonly object _stateLock = new object();
 
+    // Hardware/BT objects initialized in Initialize().
     private IPwmPort[] _pwm = null!;
     private CharacteristicString _dataCharacteristic = null!;
     private Definition _definition = null!;
 
+    // Current schedule and the time reference (set when a config is applied).
     private SunriseSchedule _schedule = SunriseSchedule.Default;
     private TimeSpan _timeBase = TimeSpan.Zero;
     private TimeSpan _timeBaseAt = TimeSpan.Zero;
@@ -39,8 +46,10 @@ public class MeadowApp : App<F7FeatherV2>
     private int _commandInvalidTotal;
     private int _notifyErrorCount;
 
+    // Lifecycle hook: set up hardware (PWM LEDs), BLE service/characteristic, and event handlers.
     public override Task Initialize()
     {
+        // Create PWM ports for RGB channels (D12=R, D11=G, D10=B) at a fixed frequency.
         _pwm = new IPwmPort[]
         {
             Device.CreatePwmPort(Device.Pins.D12, new Frequency(PwmFrequencyHz, Frequency.UnitType.Hertz)),
@@ -48,6 +57,7 @@ public class MeadowApp : App<F7FeatherV2>
             Device.CreatePwmPort(Device.Pins.D10, new Frequency(PwmFrequencyHz, Frequency.UnitType.Hertz)),
         };
 
+        // Start with LEDs off.
         foreach (var port in _pwm)
         {
             port.DutyCycle = 0f;
@@ -57,6 +67,7 @@ public class MeadowApp : App<F7FeatherV2>
         _timeBase = DateTime.Now.TimeOfDay;
         _timeBaseAt = _clock.Elapsed;
 
+        // Single BLE characteristic used for both receiving config (write) and sending telemetry (notify).
         _dataCharacteristic = new CharacteristicString(
             "SunriseData",
             CharacteristicUuid,
@@ -67,6 +78,7 @@ public class MeadowApp : App<F7FeatherV2>
                 | CharacteristicProperty.Notify,
             CharacteristicMaxLength);
 
+        // Event: fired when a client writes a value; we parse it as a config frame.
         _dataCharacteristic.ValueSet += OnCharacteristicValueSet;
 
         var service = new Service("SunriseService", ServiceId, _dataCharacteristic);
@@ -103,10 +115,12 @@ public class MeadowApp : App<F7FeatherV2>
         return base.Initialize();
     }
 
+    // Lifecycle hook: start background loops (control/telemetry/summary) and return.
     public override Task Run()
     {
         Resolver.Log.Info("Run...");
 
+        // Fire-and-forget background tasks; each loop runs indefinitely.
         _ = Task.Run(ControlLoop);
         _ = Task.Run(TelemetryLoop);
         _ = Task.Run(SummaryLoop);
@@ -126,6 +140,7 @@ public class MeadowApp : App<F7FeatherV2>
         }
     }
 
+    // Periodically evaluate the schedule and apply the resulting PWM duty to the LEDs.
     private async Task ControlLoop()
     {
         while (true)
@@ -135,6 +150,7 @@ public class MeadowApp : App<F7FeatherV2>
                 SunriseSchedule schedule;
                 lock (_stateLock)
                 {
+                    // Copy reference under lock to read a consistent schedule snapshot.
                     schedule = _schedule;
                 }
 
@@ -143,6 +159,7 @@ public class MeadowApp : App<F7FeatherV2>
             }
             catch (Exception ex)
             {
+                // Log but keep running so a transient error doesn't kill the lamp.
                 Resolver.Log.Error($"Sunrise control: {ex.Message}");
             }
 
@@ -193,6 +210,7 @@ public class MeadowApp : App<F7FeatherV2>
         }
     }
 
+    // Map 0-255 color channels to 0.0-1.0 PWM duty cycles.
     private void ApplyDuty(LedColor duty)
     {
         _pwm[0].DutyCycle = duty.Red / 255f;
@@ -200,6 +218,7 @@ public class MeadowApp : App<F7FeatherV2>
         _pwm[2].DutyCycle = duty.Blue / 255f;
     }
 
+    // BLE event handler: parse incoming config text and apply valid packets.
     private void OnCharacteristicValueSet(ICharacteristic characteristic, object value)
     {
         if (value is not string text)
@@ -212,6 +231,7 @@ public class MeadowApp : App<F7FeatherV2>
         var errors = new List<string>();
         IReadOnlyList<ConfigPacket> packets;
 
+        // Buffer is shared with other BLE callbacks, so protect it with a lock.
         lock (_stateLock)
         {
             packets = _configFramer.Append(text, errors);

@@ -17,23 +17,32 @@ using SunriseProtocol;
 
 namespace SunriseGui.ViewModels;
 
+// Main ViewModel (MVVM): owns UI state and commands, but no direct UI control references.
+// The View binds to these properties/commands; changes are pushed via INotifyPropertyChanged.
 public partial class MainViewModel : ViewModelBase
 {
     private const int DayMinutes = 24 * 60;
 
+    // Framer reassembles incoming transport bytes into complete telemetry lines.
     private readonly TelemetryFramer _telemetryFramer = new TelemetryFramer();
+    // ObservableCollections back the chart series; UI updates when points change.
     private readonly ObservableCollection<ObservablePoint> _schedulePoints = new ObservableCollection<ObservablePoint>();
     private readonly ObservableCollection<ObservablePoint> _nowLinePoints = new ObservableCollection<ObservablePoint>();
+    // Timer drives the local clock display when not connected to a device.
     private readonly DispatcherTimer _clockTimer;
 
+    // Holds the active transport as the interface type (polymorphism): could be Bluetooth or Simulator.
     private ITransport? _transport;
 
+    // Options shown in the transport ComboBox; bound to ItemsSource in XAML.
     public IReadOnlyList<TransportOption> TransportOptions { get; } =
     [
         new TransportOption(TransportKind.Bluetooth, "Bluetooth"),
         new TransportOption(TransportKind.Simulator, "Simulator"),
     ];
 
+    // [ObservableProperty] (CommunityToolkit.Mvvm source generator) auto-creates
+    // a notifying property so bindings update the UI when values change.
     [ObservableProperty] public partial TransportOption SelectedTransport { get; set; } = null!;
     [ObservableProperty] public partial string Endpoint { get; set; } = "";
     [ObservableProperty] public partial bool IsEndpointEditable { get; set; }
@@ -135,6 +144,8 @@ public partial class MainViewModel : ViewModelBase
         _clockTimer.Start();
     }
 
+    // [RelayCommand] generates an ICommand (ApplyCommand) the Button binds to.
+    // CanExecute keeps the button disabled when not connected.
     [RelayCommand(CanExecute = nameof(CanApply))]
     private async Task ApplyAsync()
     {
@@ -146,6 +157,7 @@ public partial class MainViewModel : ViewModelBase
         return IsConnected;
     }
 
+    // Command for Connect/Disconnect button; guards against double-click with IsBusy.
     [RelayCommand(CanExecute = nameof(CanToggleConnection))]
     private async Task ToggleConnectionAsync()
     {
@@ -169,6 +181,7 @@ public partial class MainViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            // Surface errors to the UI via bound properties instead of crashing.
             LastError = ex.Message;
             ConnectionStatus = "Disconnected";
         }
@@ -183,6 +196,7 @@ public partial class MainViewModel : ViewModelBase
         return !IsBusy;
     }
 
+    // Creates the selected transport, subscribes to its events, connects, then pushes config.
     private async Task ConnectTransportAsync()
     {
         var option = SelectedTransport;
@@ -196,7 +210,9 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
+        // Factory returns ITransport: ViewModel doesn't care which concrete type it is.
         var transport = TransportFactory.Create(option.Kind);
+        // Subscribe to transport events (event-driven; transport pushes data to us).
         transport.DataReceived += OnTransportDataReceived;
         transport.Faulted += OnTransportFaulted;
         transport.Disconnected += OnTransportDisconnected;
@@ -211,10 +227,11 @@ public partial class MainViewModel : ViewModelBase
             IsConnected = true;
             ConnectionStatus = $"Connected: {option.DisplayName}";
             ResetTelemetry();
-            await SendConfigAsync();
+            await SendConfigAsync(); // send current schedule immediately after connect
         }
         catch (Exception ex)
         {
+            // On failure, clean up the partially-created transport and show the error.
             _transport = null;
             DetachTransport(transport);
             await transport.DisposeAsync();
@@ -267,6 +284,7 @@ public partial class MainViewModel : ViewModelBase
         transport.Disconnected -= OnTransportDisconnected;
     }
 
+    // Build a config frame from current UI state and send it over the active transport.
     private async Task SendConfigAsync()
     {
         var transport = _transport;
@@ -280,8 +298,8 @@ public partial class MainViewModel : ViewModelBase
         {
             var schedule = BuildSchedule();
             var frame = SunriseLampProtocol.BuildConfig(DateTime.Now.TimeOfDay, schedule);
-            await transport.WriteAsync(Encoding.ASCII.GetBytes(frame));
-            RawPacketSend = frame.TrimEnd('\r', '\n');
+            await transport.WriteAsync(Encoding.ASCII.GetBytes(frame)); // polymorphic write
+            RawPacketSend = frame.TrimEnd('\r', '\n'); // show last sent frame in Debug tab
             LastError = "";
             RebuildScheduleGraph();
         }
@@ -291,11 +309,13 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    // Event handler: transport may raise this on a background thread, so marshal to UI thread.
     private void OnTransportDataReceived(byte[] data)
     {
         Dispatcher.UIThread.Post(() => ProcessReceivedData(data));
     }
 
+    // Decode bytes -> lines -> telemetry packets; update bound properties for valid packets.
     private void ProcessReceivedData(byte[] data)
     {
         var text = Encoding.ASCII.GetString(data);
@@ -308,6 +328,7 @@ public partial class MainViewModel : ViewModelBase
             }
             else
             {
+                // Count/record bad frames to aid debugging (visible in the Debug tab).
                 InvalidPacketCount++;
                 LastError = error;
             }
@@ -468,6 +489,8 @@ public partial class MainViewModel : ViewModelBase
         CurrentColorBrush = Brushes.Black;
     }
 
+    // Partial "On...Changed" methods are MVVM Toolkit hooks: they run automatically when a property changes.
+    // Used here to keep dependent UI state (endpoint/button text/can-execute) in sync.
     partial void OnSelectedTransportChanged(TransportOption value)
     {
         Endpoint = TransportEndpoint.For(value.Kind).Address;
@@ -479,7 +502,7 @@ public partial class MainViewModel : ViewModelBase
         ConnectionButtonText = value ? "Disconnect" : "Connect";
         CanChangeTransport = !value;
         UpdateEndpointEditState();
-        ApplyCommand.NotifyCanExecuteChanged();
+        ApplyCommand.NotifyCanExecuteChanged(); // re-evaluate command enabled state
     }
 
     partial void OnIsBusyChanged(bool value)
