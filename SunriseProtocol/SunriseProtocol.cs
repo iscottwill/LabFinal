@@ -191,7 +191,7 @@ public readonly struct SunriseSchedule : IEquatable<SunriseSchedule>
 
     // Default warm-sunrise palette shared by firmware, simulator, and UI.
     public static LedColor DefaultFadeInColor => new LedColor(255, 90, 20);
-    public static LedColor DefaultPeakColor => new LedColor(255, 214, 170);
+    public static LedColor DefaultPeakColor => new LedColor(255, 200, 170);
     public static LedColor DefaultFadeOutColor => new LedColor(255, 40, 0);
 
     // A sensible default schedule (06:30, 30m fade in, 12h on, 30m fade out).
@@ -382,6 +382,7 @@ public static class SunriseLampProtocol
     }
 
     // Serialize a config frame: marker + 'C' + fixed-width fields + checksum + CRLF.
+    // D3 here refers to A 3 digit, zero padded decimal, not to digital io 3 
     public static string BuildConfig(TimeSpan currentTime, SunriseSchedule schedule)
     {
         var payload = new StringBuilder(ProtocolConstants.ConfigPayloadLength);
@@ -404,6 +405,7 @@ public static class SunriseLampProtocol
     }
 
     // Serialize a telemetry frame: marker + 'T' + time + brightness% + state + duty + checksum.
+    // D3 refers to a 3 digit , zero-padded decimal number, not the I/O pin. 
     public static string BuildTelemetry(TimeSpan currentTime, LampOutput output)
     {
         var percent = Clamp((int)Math.Round(output.Brightness * 100.0), 0, 100);

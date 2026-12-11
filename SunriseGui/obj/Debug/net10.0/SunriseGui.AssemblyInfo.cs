@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SunriseGui")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+9068cc45b37f8df4d3be667686f2e7214b330abb")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5ad59b0fd0d11f38ce61445f6e7683e9edb50a39")]
 [assembly: System.Reflection.AssemblyProductAttribute("SunriseGui")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SunriseGui")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
