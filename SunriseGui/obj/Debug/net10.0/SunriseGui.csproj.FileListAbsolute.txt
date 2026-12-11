@@ -99,3 +99,4 @@
 /home/lodestone/cmsn/repos/LabFinal/SunriseGui/obj/Debug/net10.0/SunriseGui.pdb
 /home/lodestone/cmsn/repos/LabFinal/SunriseGui/obj/Debug/net10.0/SunriseGui.genruntimeconfig.cache
 /home/lodestone/cmsn/repos/LabFinal/SunriseGui/obj/Debug/net10.0/ref/SunriseGui.dll
+/home/lodestone/cmsn/repos/LabFinal/SunriseGui/obj/Debug/net10.0/SunriseGui.sourcelink.json
